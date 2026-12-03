@@ -1,0 +1,3 @@
+[build]
+  command = "unzip -o 'powerhour (3).zip' index.html listings.json -d dist"
+  publish = "dist"
