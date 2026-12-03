@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerHour | Kingston student housing</title>
+<style>
+/* VOICE: friendly, practical, student-to-student
+   IDEA: a well-kept bulletin board of verified rentals near campus
+   PICTURE: the live listing grid itself, under a compact hero
+   COLOUR and TYPE: PowerHour navy #142f43 + green #167963, system sans
+   LAYOUT: hero, sticky-free filter panel, street chips, card grid, footer */
+:root{color-scheme:light;--bg:#f5f7fa;--ink:#17263a;--muted:#5b6b7f;--line:#dfe5ec;--navy:#142f43;--green:#167963;--mint:#e6f1ee}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1140px;margin:auto;padding:0 max(4vw,16px)}
+a{color:var(--green)}
+input,select,button{font:inherit;font-size:16px;min-height:44px;padding:10px 12px;border:1px solid #c9d3de;border-radius:10px;background:#fff;color:#000}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head><body>
+
+<style>
+header .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;padding-block:20px}
+.brand{font-size:26px;font-weight:800;letter-spacing:-.5px;color:var(--navy)}.brand span{color:var(--green)}
+.hero{background:var(--navy);color:#fff;border-radius:22px;padding:clamp(24px,4vw,44px);display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:end}
+.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 10px;letter-spacing:-1.5px;text-wrap:balance}
+.hero p{margin:0;color:#cfdbe5;max-width:52ch}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{background:rgba(255,255,255,.08);border-radius:14px;padding:14px}
+.stat b{display:block;font-size:clamp(26px,4vw,34px);line-height:1.1;white-space:nowrap}
+.stat small{color:#cfdbe5}
+@media(max-width:700px){.hero{grid-template-columns:1fr}}
+</style>
+<header><div class="wrap"><div class="brand">Power<span>Hour</span>.</div><small style="color:var(--muted)">Kingston student housing · near Queen's</small></div></header>
+<div class="wrap">
+<section class="hero">
+<div><h1>Find your next student home.</h1><p>Rentals from Kingston landlords and listing sites in one place, with the price per person worked out for you.</p></div>
+<div class="stats"><div class="stat"><b id="statCount">–</b><small id="statCountLabel">listings</small></div><div class="stat"><b id="statLow">–</b><small>lowest per person</small></div></div>
+</section>
+<nav class="tabs" aria-label="Choose what to browse">
+<a href="#" id="tabMain" class="tabbtn">Places for the school year <span id="cntMain"></span></a>
+<a href="#sublets" id="tabSub" class="tabbtn">Sublets &amp; short term <span id="cntSub"></span></a>
+</nav>
+<p class="hint" id="viewHint"></p>
+</div>
+
+<style>
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;border-bottom:2px solid var(--line)}
+.tabbtn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:10px 18px;border-radius:12px 12px 0 0;font-weight:700;text-decoration:none;color:var(--muted);margin-bottom:-2px;border-bottom:3px solid transparent}
+.tabbtn[aria-current=page]{color:var(--navy);border-bottom-color:var(--green);background:#fff}
+.tabbtn span{font-size:13px;font-weight:600;background:var(--mint);color:#165c4e;border-radius:999px;padding:2px 9px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0 22px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.check{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500}
+.check input{min-height:auto;width:18px;height:18px}
+.ghost{background:var(--mint);color:#165c4e;border:0;font-weight:600}
+.hint{color:var(--muted);font-size:13px;margin:10px 0 0}
+details.streets{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+details.streets summary{cursor:pointer;font-weight:600;min-height:32px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{min-height:40px;padding:8px 12px;border-radius:999px;border:1px solid #c9d3de;background:#fff;font-size:14px}
+.chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.chip i{font-style:normal;opacity:.7;margin-left:4px}
+</style>
+<div class="wrap">
+<section class="panel" aria-label="Search filters">
+<div class="filters">
+<label>School year<select id="schoolYear"></select></label>
+<label>Max rent per person ($/month)<input id="budget" type="number" min="0" inputmode="numeric" placeholder="Any"></label>
+<label>People in your group<input id="people" type="number" min="1" step="1" inputmode="numeric" placeholder="Any"></label>
+<label>Lease starts<select id="leaseStart"><option value="">Any month</option><option value="05">May</option><option value="09">September</option><option value="custom">Pick a month</option><option value="now">Available now</option></select></label>
+<label id="customMonth" hidden>Lease start month<input id="move" type="month"></label>
+<label id="typeBox">Type of place<select id="type"><option value="">All</option><option value="whole">Whole place</option><option value="room">Room in a shared place</option></select></label>
+<label>Sort by<select id="sort"><option value="pp">Lowest price per person</option><option value="total">Lowest total rent</option><option value="beds">Most bedrooms</option><option value="date">Soonest move-in</option><option value="new">Newest first</option></select></label>
+</div>
+<div class="row">
+<label class="check"><input id="unconfirmed" type="checkbox"> Include listings where the move-in year isn't confirmed</label>
+<button id="reset" class="ghost" type="button">Reset filters</button>
+</div>
+<p class="hint">School years run from May through the following April.</p>
+</section>
+</div>
+
+<style>
+.mapPanel h2{margin:0;font-size:24px;letter-spacing:-.5px}
+.mapGrid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px;margin-top:14px}
+#map{height:480px;border-radius:14px;border:1px solid var(--line);background:#e6eeed;z-index:0}
+.side{max-height:480px;overflow:auto;padding-right:4px}
+.side .row{margin-top:0}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:2px solid #fff;box-shadow:0 0 0 1px #9aa}
+.pop{font:14px/1.4 system-ui,sans-serif;min-width:200px}.pop .item{padding:6px 0;border-bottom:1px solid #e3e8ee}.pop .item:last-of-type{border:0}
+.pop b{display:block}.pop span{color:#5b6b7f}.pop button{min-height:34px;padding:6px 10px;font-size:13px;margin-top:6px;border-radius:8px}
+.pop .pick{background:var(--green);color:#fff;border:0;font-weight:600}
+.card.flash{box-shadow:0 0 0 3px var(--green)}
+@media(max-width:800px){.mapGrid{grid-template-columns:1fr}#map{height:360px}.side{max-height:none}}
+</style>
+<div class="wrap">
+<section class="panel mapPanel" aria-label="Map and streets">
+<h2>Pick your streets</h2>
+<p class="hint">Tap a street in the list, or tap a pin and choose "Pick this street". Pins show every rental that matches your filters.</p>
+<div class="mapGrid">
+<div id="map" role="region" aria-label="Map of rentals"></div>
+<div class="side">
+<div class="row"><input id="streetSearch" type="search" placeholder="Search streets" aria-label="Search streets"><button id="clearStreets" class="ghost" type="button">Clear</button></div>
+<p class="hint" id="streetSummary">Streets: any</p>
+<div class="chips" id="chips"></div>
+</div>
+</div>
+<div class="legend"><span><i style="background:#2563eb"></i>Rental</span><span><i style="background:#167963"></i>On a street you picked</span><span><i style="background:#9aa6b2"></i>Other streets</span></div>
+<p class="hint" id="mapStatus" aria-live="polite">Loading map…</p>
+</section>
+</div>
+
+<style>
+.head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+.head h2{margin:0;font-size:26px;letter-spacing:-.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px;margin:16px 0 8px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.tag.new{background:#fde68a;color:#78350f}.tag.kind{background:#e0e7ff;color:#3730a3}
+.tag{align-self:flex-start;font-size:12px;font-weight:600;background:var(--mint);color:#17634f;padding:4px 10px;border-radius:20px}
+.card h3{margin:6px 0 0;font-size:19px;line-height:1.25}
+.addr{color:var(--muted);font-size:14px;margin:0}
+.price{font-size:28px;font-weight:800;letter-spacing:-.5px;margin-top:6px;white-space:nowrap}.price small{font-size:15px;font-weight:600;color:var(--muted)}
+.sub{margin:0;font-size:14px;color:var(--muted)}
+.facts{margin:4px 0 0;font-weight:600;font-size:15px}
+.note{margin:4px 0 8px;font-size:14px}
+.links{margin-top:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{background:var(--green);color:#fff;text-decoration:none;font-weight:600;padding:11px 14px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center}
+.links a.plain{font-size:14px}
+.warn{background:#fff3d9;color:#6b4a14;border-radius:10px;padding:8px 10px;font-size:13px;margin:4px 0}
+.empty{background:#fff3d9;color:#5f4214;border-radius:14px;padding:18px;grid-column:1/-1}
+.empty .row button{background:#fff}
+</style>
+<main class="wrap">
+<div class="head"><h2 id="heading">Listings</h2><small style="color:var(--muted)">Always confirm price and availability with the original posting.</small></div>
+<div id="results" class="grid" aria-live="polite"></div>
+</main>
+
+<style>footer{margin-top:28px;border-top:1px solid var(--line);background:#fff}footer .wrap{padding-block:22px;color:var(--muted);font-size:14px}</style>
+<footer><div class="wrap"><b style="color:var(--navy)">PowerHour.</b> PowerHour lists rentals gathered from public postings by Kingston landlords and listing sites. Prices, utilities and availability can change at any time, so check the original posting before you apply. PowerHour isn't the landlord and doesn't take payments.</div></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const LF = window.L;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => '$' + Math.round(v).toLocaleString('en-CA');
+
+// Catalog. total = whole-unit monthly rent; perPerson = advertised per-person rent or total split by bedrooms.
+// generic: the link opens the landlord's general listings page, not this unit.
+// Listings live in listings.json next to this page. This copy is only a fallback if that file can't load.
+let L = [{"title": "193 Raglan Road, Unit 1", "street": "Raglan Road", "beds": 6, "total": 5700, "perPerson": 950, "date": "May 1, 2027", "month": "2027-05", "source": "Axon", "url": "https://www.axonproperties.ca/residential-rentals/193-raglan", "note": "Advertised base rent.", "type": "whole"}, {"title": "339 King Street West", "street": "King Street West", "beds": 6, "total": 6000, "perPerson": 1000, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/6-bedroom-student-house-near-queens/1746274633", "note": "Utilities included, according to the ad.", "type": "whole"}, {"title": "192 Colborne Street, Unit 1", "street": "Colborne Street", "beds": 6, "total": null, "perPerson": 1000, "date": "May 2, 2027", "month": "2027-05", "source": "Amber Peak", "url": "https://amberpeak.ca/", "generic": true, "note": "Priced per bed. Confirm all six beds can be leased together.", "type": "whole"}, {"title": "100 Ellerbeck Street", "street": "Ellerbeck Street", "beds": 6, "total": 6300, "perPerson": 1050, "date": "May 1 (year not confirmed)", "month": "", "source": "Limestone", "url": "https://limestonepropertymanagement.ca/property/100-ellerbeck-street/", "note": "Utilities extra. Apply through the property page to book a viewing.", "type": "whole"}, {"title": "131 Beverley Street, Unit 1", "street": "Beverley Street", "beds": 6, "total": 6600, "perPerson": 1100, "date": "May 1, 2027", "month": "2027-05", "source": "Axon", "url": "https://www.axonproperties.ca/residential-rentals/131-bevelrey", "note": "Advertised base rent.", "type": "whole"}, {"title": "98 Collingwood Street, Unit A", "street": "Collingwood Street", "beds": 6, "total": 6995, "perPerson": 1165.83, "date": "May 1, 2027", "month": "2027-05", "source": "Axon", "url": "https://www.axonproperties.ca/residential-rentals/98-collingwood", "note": "Advertised base rent.", "type": "whole"}, {"title": "York Street house", "street": "York Street", "noAddress": true, "beds": 6, "total": 5400, "perPerson": 900, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/student%3A-nice-6-beds-house-walk-to-queens-available-may-1-2027/1746872496", "note": "Utilities extra. Exact address not posted; message the landlord through Kijiji.", "type": "whole"}, {"title": "333 Barrie Street, Unit 2", "street": "Barrie Street", "beds": 0, "total": 1495, "perPerson": 1495, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Studio apartment.", "type": "whole"}, {"title": "332 University Avenue, Unit 6", "street": "University Avenue", "beds": 3, "total": 3150, "perPerson": 1050, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "516 Brock Street, Unit 2", "street": "Brock Street", "beds": 3, "total": 2925, "perPerson": 975, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "334 University Avenue, Unit 2", "street": "University Avenue", "beds": 3, "total": 3150, "perPerson": 1050, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "607 Portsmouth Avenue", "street": "Portsmouth Avenue", "beds": 5, "total": 3600, "perPerson": 720, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Single-family house.", "type": "whole"}, {"title": "1364 Brackenwood Crescent", "street": "Brackenwood Crescent", "beds": 3, "total": 2650, "perPerson": 883.33, "date": "Dec 1, 2026", "month": "2026-12", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Single-family house.", "type": "whole"}, {"title": "262 Wellington Street, Unit 1", "street": "Wellington Street", "beds": 2, "total": 2595, "perPerson": 1297.5, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "334 University Avenue, Unit 1", "street": "University Avenue", "beds": 3, "total": 2400, "perPerson": 800, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "332 University Avenue, Unit 3", "street": "University Avenue", "beds": 3, "total": 3000, "perPerson": 1000, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "554 Bagot Street, Unit 1", "street": "Bagot Street", "beds": 3, "total": 2250, "perPerson": 750, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Duplex.", "type": "whole"}, {"title": "52 Olive Crescent, Unit 2", "street": "Olive Crescent", "beds": 2, "total": 1775, "perPerson": 887.5, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "331 Barrie Street, Unit 1", "street": "Barrie Street", "beds": 1, "total": 2150, "perPerson": 2150, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "308 Collingwood Street, Unit 1", "street": "Collingwood Street", "beds": 3, "total": 3150, "perPerson": 1050, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "555 Division Street, Unit 1", "street": "Division Street", "beds": 3, "total": 1995, "perPerson": 665, "date": "Dec 1, 2026", "month": "2026-12", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "234 Albert Street", "street": "Albert Street", "beds": 5, "total": 5750, "perPerson": 1150, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Single-family house.", "type": "whole"}, {"title": "332 University Avenue, Unit 1", "street": "University Avenue", "beds": 3, "total": 2850, "perPerson": 950, "date": "May 1, 2027", "month": "2027-05", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "79 Queen Street, Unit 2", "street": "Queen Street", "beds": 2, "total": 1750, "perPerson": 875, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "406 Barrie Street, Unit 3", "street": "Barrie Street", "beds": 1, "total": 1595, "perPerson": 1595, "date": "Jan 1, 2027", "month": "2027-01", "source": "Panadew", "url": "https://panadew.ca/listings", "generic": true, "note": "Apartment.", "type": "whole"}, {"title": "157 Collingwood Street", "street": "Collingwood Street", "beds": 6, "total": 7200, "perPerson": 1200, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/six-bedroom-house-on-queens-campus/1744563540", "note": "Furnished whole house. Confirm it's still available.", "type": "whole"}, {"title": "190 College Street", "street": "College Street", "beds": 5, "total": null, "perPerson": 1000, "date": "May 2027", "month": "2027-05", "source": "Cypress & Associates", "url": "https://www.cypresskingston.ca/190-college-street--kingston--ontario", "note": "Whole house. Utilities extra.", "type": "whole"}, {"title": "Chatham Street house (5 bedrooms)", "street": "Chatham Street", "noAddress": true, "beds": 5, "total": 4500, "perPerson": 900, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/students%3A-nice-5-bedrooms-house-walk-to-queens-available-may-1/1746687394", "note": "Whole house. Utilities extra. Exact address not posted.", "type": "whole"}, {"title": "Chatham Street studio", "street": "Chatham Street", "noAddress": true, "beds": 0, "total": 1300, "perPerson": 1300, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/students%3A-nice-bachelor-unit-walk-to-queens-available-may-1-27/1746012144", "note": "Private studio. Utilities extra. Exact address not posted.", "type": "whole"}, {"title": "435 Brock Street", "street": "Brock Street", "beds": 6, "total": 5790, "perPerson": 965, "date": "May 1, 2027", "month": "2027-05", "source": "Queen's Accommodation Listing Service", "url": "https://listingservice.housing.queensu.ca/public/detail/4382", "note": "Whole house. Utilities extra.", "type": "whole"}, {"title": "152 Pine Street", "street": "Pine Street", "beds": 6, "total": null, "perPerson": 700, "date": "May 2027", "month": "2027-05", "source": "Queen's Accommodation Listing Service", "url": "https://listingservice.housing.queensu.ca/public/detail/3627", "note": "Rooms from $700 plus utilities. Whole house offered to groups of six; ask for the group rate.", "type": "whole"}, {"title": "121 Nelson Street", "street": "Nelson Street", "beds": 6, "total": null, "perPerson": null, "date": "May 1, 2027", "month": "2027-05", "source": "Kijiji", "url": "https://www.kijiji.ca/v-apartments-condos/kingston-on/queens-students-6bedroom-house-10-minutes-walk-to-qu/1746320352", "note": "Utilities extra.", "warn": "The ad shows $900 but doesn't say if that's per person or for the whole house. Ask the landlord before comparing.", "type": "whole"}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 6000, "perPerson": 1000, "beds": 6, "month": "2027-05", "date": "May 1, 2027", "type": "whole", "title": "152 Johnson Street", "street": "Johnson Street", "note": "2 bathrooms. Hydro paid by tenants."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 4050, "perPerson": 675, "beds": 6, "month": "2027-05", "date": "May 2027 – April 2028", "type": "whole", "title": "336 Division Street", "street": "Division Street", "note": "Unfurnished, with parking. Utilities extra (the ad estimates $100–500/month). About a 15-minute walk to campus."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1195, "beds": 6, "month": "2027-05", "date": "May 1, 2027", "type": "whole", "title": "162 MacDonnell Street, Unit 1", "street": "MacDonnell Street", "note": "Priced per room, plus utilities. Fully furnished, 2 bathrooms, central AC, in-unit laundry. A few blocks from Smith School of Business."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 915, "beds": null, "month": "2027-05", "date": "May 1, 2027", "type": "whole", "title": "7 Cartwright Street, Unit 1", "street": "Cartwright Street", "note": "Priced per room, plus utilities. Fully furnished new apartment, 2 bathrooms, in-unit laundry. A block from St. Lawrence College, near Queen's West Campus."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1000, "beds": 3, "month": "2027-05", "date": "May 1, 2027", "type": "whole", "title": "307 Alfred Street, Apt 3", "street": "Alfred Street", "note": "2 full bathrooms, in-unit laundry, balcony overlooking Victoria Park. Street parking or a reserved spot."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 3600, "perPerson": 900, "beds": 4, "month": "", "date": "Move-in date not posted", "type": "whole", "title": "219 Nelson Street", "street": "Nelson Street", "note": "1 bathroom. One-year lease. Message the poster on Facebook for viewings."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 2400, "perPerson": 800, "beds": 3, "month": "", "date": "Move-in date not posted", "type": "whole", "noAddress": true, "title": "Bagot Street house (3 bedrooms)", "street": "Bagot Street", "note": "Between Earl and William Streets. Plus utilities. On-site laundry, parking available."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 3200, "perPerson": 800, "beds": 4, "month": "", "date": "Move-in date not posted", "type": "whole", "noAddress": true, "title": "Bagot Street house (4 bedrooms)", "street": "Bagot Street", "note": "Between Earl and William Streets. 2 bathrooms. Plus utilities. On-site laundry, parking available."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": 1800, "perPerson": 900, "beds": 2, "month": "", "date": "Move-in date not posted", "type": "whole", "noAddress": true, "title": "King Street apartment (2 bedrooms)", "street": "King Street East", "note": "At King and Earl Streets. All utilities included."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": 2, "month": "2027-01", "date": "Jan 1, 2027", "type": "whole", "title": "8 Vine Street", "street": "Vine Street", "note": "Downtown apartment in a 16-unit building. Heat, wifi, laundry and water included. December move-in possible. Ask the landlord for the rent.", "warn": "Rent wasn't in the post. Confirm it with the landlord."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": 1, "month": "2027-01", "date": "Jan 1, 2027", "type": "whole", "title": "111 Lower Union Street, Unit 5", "street": "Lower Union Street", "note": "Top-floor apartment in a century building in Sydenham, a 2-minute walk through City Park to campus.", "warn": "Rent wasn't in the post. Confirm it with the landlord."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 750, "beds": 3, "month": "2027-05", "date": "May 1, 2027 – April 30, 2028", "type": "whole", "noAddress": true, "title": "Princess Street apartment (3 bedrooms)", "street": "Princess Street", "note": "Near Princess and Division. Lease takeover for a 5th-floor apartment; 2 rooms unfurnished. Utilities about $35–75/month, wifi extra."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 950, "beds": null, "month": "2026-12", "date": "Available now", "type": "room", "noAddress": true, "title": "Room in a co-ed house, Colborne Street", "spots": 1, "street": "Colborne Street", "note": "Walking distance to Queen's. Available now, or April 30 on a one-year lease."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1133, "beds": 3, "month": "2027-05", "date": "May 1, 2027", "type": "room", "noAddress": true, "title": "Room in a furnished house (3rd roommate)", "spots": 1, "street": "Area not posted", "note": "All utilities except internet included. About a 25-minute walk to campus. Two second-year women looking for a third."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/posts/2065532890799959/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": 3, "month": "2027-05", "date": "May 2027 – April 2028", "type": "room", "noAddress": true, "title": "2 rooms in a Nelson Street house", "spots": 2, "street": "Nelson Street", "note": "Two upstairs bedrooms with their own bathroom in a 3-bed, 2.5-bath house. Fully equipped kitchen.", "warn": "Rent wasn't in the post preview. Ask the poster."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1120.99, "beds": null, "month": "", "date": "Move-in date not posted", "type": "room", "noAddress": true, "title": "2 rooms in a Princess Street apartment", "spots": 2, "street": "Princess Street", "note": "Plus utilities. 2 bathrooms, free in-suite laundry, balconies. Downtown, about 10 minutes from campus. Upper-year students preferred."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1070, "beds": 6, "month": "2027-05", "date": "May 2027 – April 2028", "type": "room", "noAddress": true, "title": "Room in a Collingwood Street house (6th roommate)", "spots": 1, "street": "Collingwood Street", "note": "Five third-year women looking for a sixth."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 1300, "beds": 5, "month": "", "date": "Move-in date not posted", "type": "room", "noAddress": true, "title": "2 rooms in a 5-person house near the ARC", "spots": 2, "street": "Area not posted", "note": "Utilities included. About a 7-minute walk to the ARC. Looking for 2 women."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 750, "beds": null, "month": "2027-01", "date": "Jan 1, 2027", "type": "room", "noAddress": true, "title": "Furnished basement room, all inclusive", "spots": 1, "street": "Area not posted", "note": "Furnished room in a shared basement space. All inclusive."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 700, "beds": null, "month": "2027-01", "date": "January – April 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet, 3 minutes from campus", "spots": 1, "street": "Area not posted", "note": "Room in a house about 3 minutes from campus and 2 minutes from Metro. Women only."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 800, "beds": 3, "month": "2027-01", "date": "January – May 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet in a 3-bedroom house", "spots": 1, "street": "Area not posted", "note": "Fully furnished room, 6-minute walk to campus. Summer months also available. Women only."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 800, "beds": null, "month": "2027-01", "date": "Jan 1 – Apr 30, 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet at Albert and Earl", "spots": 1, "street": "Albert Street", "note": "Private room about 5 minutes from campus."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 900, "beds": null, "month": "2027-01", "date": "Jan 1 – May 31, 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet with ensuite", "spots": 1, "street": "Area not posted", "note": "Room with a full ensuite bathroom. End date flexible."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 700, "beds": 3, "month": "2027-01", "date": "January – May 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet in a house of 3", "spots": 1, "street": "Area not posted", "note": "Room in a house of 3 women, with an option to extend. Women only."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": 4, "month": "2027-01", "date": "January – June 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet at Johnson and Division", "spots": 1, "street": "Johnson Street", "note": "New furnished room in a 4-bedroom unit, near campus, Metro and Princess St. Women only.", "warn": "Rent wasn't in the post preview. Ask the poster."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 700, "beds": null, "month": "2027-01", "date": "Jan 1 – Apr 30, 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet on Johnson Street", "spots": 1, "street": "Johnson Street", "note": "Quiet, clean private room."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 680, "beds": null, "month": "2027-01", "date": "January – April/May 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet, $680", "spots": 1, "street": "Area not posted", "note": "Comment on the post to get details."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": null, "month": "2027-01", "date": "January – April 2027", "type": "sublet", "noAddress": true, "title": "Winter sublet near downtown", "spots": 1, "street": "Area not posted", "note": "Furnished private room, 10 minutes to campus and 1 minute to downtown. Can extend to September 2027.", "warn": "Rent wasn't in the post preview. Ask the poster."}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": 675, "beds": 6, "month": "2027-01", "date": "January – April 2027", "type": "sublet", "title": "336 Division Street, winter rooms", "spots": 4, "street": "Division Street", "note": "4 unfurnished rooms. Utilities extra (about $25–75/month). The whole house is also listed for May 2027.", "address": "336 Division Street"}, {"source": "Facebook: Queen's Student Housing", "url": "https://www.facebook.com/groups/383002602386338/", "fb": true, "added": "2026-12-03", "total": null, "perPerson": null, "beds": null, "month": "2027-05", "date": "May – August 2027", "type": "sublet", "noAddress": true, "title": "Summer 2027 sublet rooms", "spots": 2, "street": "Area not posted", "note": "Several rooms in a clean, well-kept house. Open to other dates.", "warn": "Rent wasn't in the post preview. Ask the poster."}];
+
+
+// Dates
+const today = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const thisMonth = today.slice(0,7);
+const upcomingYear = Number(today.slice(0,4)) + (today.slice(5,7) >= '09' ? 1 : 0);
+const schoolYearFor = m => /^\d{4}-\d{2}$/.test(m) ? Number(m.slice(0,4)) - (m.slice(5) < '05' ? 1 : 0) : null;
+const yearLabel = y => y + '–' + String(y+1).slice(-2);
+
+// Selects
+function buildYears(){
+  const keep = $('schoolYear').value;
+  const years = [...new Set([upcomingYear, upcomingYear+1, ...L.map(l => schoolYearFor(l.month)).filter(y => y !== null)])].sort();
+  $('schoolYear').innerHTML = '<option value="">Any year</option>' + years.map(y => `<option value="${y}">${yearLabel(y)}</option>`).join('');
+  $('schoolYear').value = keep;
+}
+
+// Streets
+const selected = new Set();
+let streetCounts = {}, streets = [];
+function prepare(){
+  L.forEach((l, i) => l._i = i);
+  streetCounts = {};
+  L.forEach(l => streetCounts[l.street] = (streetCounts[l.street] || 0) + 1);
+  streets = Object.keys(streetCounts).sort();
+  buildYears();
+}
+// "New" = added in the last 7 days (listings.json "added": "YYYY-MM-DD")
+const view = () => location.hash === '#sublets' ? 'sublet' : 'main';
+const inView = l => view() === 'sublet' ? l.type === 'sublet' : l.type !== 'sublet';
+const cap = l => l.spots ?? ((l.type || 'whole') === 'whole' ? Math.max(l.beds ?? 1, 1) : 1);
+const isNew = l => l.added && (Date.parse(today) - Date.parse(l.added)) / 864e5 <= 7;
+function drawChips(){
+  const q = $('streetSearch').value.trim().toLowerCase();
+  $('chips').innerHTML = streets.filter(s => !q || s.toLowerCase().includes(q))
+    .map(s => `<button type="button" class="chip" data-s="${esc(s)}" aria-pressed="${selected.has(s)}">${esc(s)}<i>${streetCounts[s]}</i></button>`).join('') || '<span class="hint">No streets match.</span>';
+  $('streetSummary').textContent = selected.size ? 'Streets: ' + [...selected].join(', ') : 'Streets: any';
+}
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  toggleStreet(b.dataset.s);
+});
+$('streetSearch').addEventListener('input', drawChips);
+$('clearStreets').onclick = () => { selected.clear(); selectionChanged(); };
+
+// Timing filter
+function timingOk(l, year, start, month){
+  if (start === 'now') return !!l.month && l.month <= thisMonth;
+  if (!l.month) {
+    if (!year && !start) return true;
+    if (!$('unconfirmed').checked) return false;
+    if (!start) return true;
+    const want = start === 'custom' ? month.slice(5) : start;
+    return /^May/i.test(l.date) ? want === '05' : /^Sep/i.test(l.date) ? want === '09' : false;
+  }
+  if (year && schoolYearFor(l.month) !== Number(year)) return false;
+  if (start === 'custom') return !month || l.month === month;
+  return !start || l.month.slice(5) === start;
+}
+
+const sorters = {
+  pp: (a,b) => (a.perPerson ?? Infinity) - (b.perPerson ?? Infinity),
+  total: (a,b) => (a.total ?? Infinity) - (b.total ?? Infinity),
+  beds: (a,b) => (b.beds ?? 0) - (a.beds ?? 0) || (a.perPerson ?? Infinity) - (b.perPerson ?? Infinity),
+  new: (a,b) => (b.added || '').localeCompare(a.added || '') || (a.perPerson ?? Infinity) - (b.perPerson ?? Infinity),
+  date: (a,b) => (a.month || '9999').localeCompare(b.month || '9999') || (a.perPerson ?? Infinity) - (b.perPerson ?? Infinity)
+};
+
+function card(l){
+  const t = l.type || 'whole';
+  const addr = l.noAddress ? (l.street === 'Area not posted' ? 'Kingston · location not posted' : `${l.street}, Kingston · exact address not posted`) : `${addrOf(l)}, Kingston, ON`;
+  const typeName = {whole: 'Whole place', room: 'Room', sublet: 'Sublet / short term'}[t];
+  let kind;
+  if (t === 'whole') kind = l.beds === 0 ? 'Studio' : l.beds == null ? 'Bedrooms not listed' : l.beds + (l.beds === 1 ? ' bedroom' : ' bedrooms');
+  else kind = (l.spots > 1 ? l.spots + ' rooms open' : '1 room') + (l.beds ? ' in a ' + l.beds + '-bedroom place' : '');
+  let price, sub = '';
+  if (l.perPerson == null) price = 'Rent to confirm';
+  else if (t !== 'whole' || l.beds <= 1 && l.beds != null) price = `${money(l.perPerson)} <small>/ month${t !== 'whole' ? ' per room' : ''}</small>`;
+  else { price = `${money(l.perPerson)} <small>/ person</small>`;
+    sub = l.total != null ? `${money(l.total)}/month total, split ${l.beds} ways` : 'Priced per person'; }
+  const linkText = l.fb ? 'Open the Facebook group' : l.generic ? `Find it on ${l.source}` : 'View original posting';
+  const extra = l.fb ? (l.url.includes('/posts/') ? ' Opens the post in the Facebook group (members only).' : ' Opens the Facebook group (members only); search the group for this post.') : l.generic ? ` The link opens ${l.source}'s full listings page; search for this address there.` : '';
+  const map = l.noAddress ? '' : `<a class="plain" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addrOf(l) + ', Kingston, ON')}" target="_blank" rel="noopener noreferrer">Map</a>`;
+  return `<article class="card" id="c${l._i}"><div class="tags"><span class="tag">${esc(l.source)}</span>${t !== 'whole' ? `<span class="tag kind">${esc(typeName)}</span>` : ''}${isNew(l) ? '<span class="tag new">New</span>' : ''}</div><h3>${esc(l.title)}</h3><p class="addr">${esc(addr)}</p>
+  <div class="price">${price}</div>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}<p class="facts">${esc(kind)} · ${esc(l.date)}</p>
+  ${l.warn ? `<div class="warn">${esc(l.warn)}</div>` : ''}<p class="note">${esc(l.note)}${esc(extra)}</p>
+  <div class="links"><a class="btn" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(linkText)}</a>${map}</div></article>`;
+}
+
+
+// ---------- Map ----------
+// Fixed coordinates go here once known (address -> [lat, lng]); anything missing is looked up once per browser.
+const COORDS = {};
+const GEO_KEY = 'powerhour-geo-v1';
+let GEO = {}; try { GEO = JSON.parse(localStorage.getItem(GEO_KEY) || '{}'); } catch {}
+const addrOf = l => l.noAddress ? '' : (l.address || l.title.replace(/,\s*(Unit|Apt)\s+\w+$/i, ''));
+const posOf = a => COORDS[a] || GEO[a] || null;
+const known = a => a in COORDS || a in GEO;
+let map = null, pinLayer = null, streetLayer = null, current = [], fitPending = true;
+const queue = new Set(); let busy = false;
+const streetGeo = {};
+
+if (LF && typeof LF.map === 'function') {
+  map = LF.map('map', {scrollWheelZoom: false}).setView([44.228, -76.497], 15);
+  LF.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+  streetLayer = LF.layerGroup().addTo(map);
+  pinLayer = LF.layerGroup().addTo(map);
+  map.on('focus', () => map.scrollWheelZoom.enable());
+  map.on('blur', () => map.scrollWheelZoom.disable());
+} else {
+  $('mapStatus').textContent = "The map couldn't load. Check your connection; the street list still works.";
+}
+
+function toggleStreet(s){ selected.has(s) ? selected.delete(s) : selected.add(s); selectionChanged(); }
+function selectionChanged(){ drawChips(); fitPending = true; drawStreets(); render(); }
+
+async function pump(){
+  if (busy) return; busy = true;
+  for (const a of [...queue]) {
+    queue.delete(a);
+    if (known(a)) continue;
+    const left = [...queue].length;
+    $('mapStatus').textContent = 'Finding rental locations… ' + left + ' left';
+    try {
+      const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ca&bounded=1&viewbox=-76.65,44.30,-76.40,44.19&q=' + encodeURIComponent(a + ', Kingston, Ontario');
+      const r = await fetch(url, {headers: {'Accept-Language': 'en'}});
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      GEO[a] = j[0] ? [Number(j[0].lat), Number(j[0].lon)] : null;
+      try { localStorage.setItem(GEO_KEY, JSON.stringify(GEO)); } catch {}
+    } catch { queue.clear(); $('mapStatus').textContent = location.protocol === 'file:' ? 'Pins need the site to be online: open it from your Netlify link, not from the file on your computer.' : "Couldn't look up rental locations right now. Refresh to try again."; busy = false; return; }
+    drawPins();
+    await new Promise(r => setTimeout(r, 1100));
+  }
+  busy = false; drawPins();
+}
+
+function popup(group){
+  const box = document.createElement('div'); box.className = 'pop';
+  for (const l of group) {
+    const it = document.createElement('div'); it.className = 'item';
+    const b = document.createElement('b'); b.textContent = l.title;
+    const p = document.createElement('span');
+    const t = l.type || 'whole';
+    p.textContent = (l.perPerson == null ? 'Rent to confirm' : money(l.perPerson) + (t !== 'whole' ? '/room' : l.beds > 1 ? '/person' : '/month')) + ' · ' + (t === 'room' ? 'Room' : t === 'sublet' ? 'Sublet' : l.beds === 0 ? 'Studio' : l.beds == null ? 'Whole place' : l.beds + ' bed') + ' · ' + l.date;
+    const go = document.createElement('button'); go.type = 'button'; go.textContent = 'See listing';
+    go.onclick = () => { const c = $('c' + l._i); if (c) { c.scrollIntoView({behavior: 'smooth', block: 'center'}); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1800); } else { $('mapStatus').textContent = 'That listing is hidden by your street picks.'; } };
+    it.append(b, p, document.createElement('br'), go); box.append(it);
+  }
+  const s = group[0].street;
+  const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'pick';
+  pick.textContent = selected.has(s) ? 'Remove ' + s : 'Pick this street';
+  pick.onclick = () => { map.closePopup(); toggleStreet(s); };
+  box.append(pick);
+  return box;
+}
+
+function drawPins(){
+  if (!map) return;
+  pinLayer.clearLayers();
+  const groups = new Map(); let noAddr = 0, waiting = 0, missing = 0;
+  for (const l of current) {
+    const a = addrOf(l);
+    if (!a) { noAddr++; continue; }
+    if (!known(a)) { waiting++; queue.add(a); continue; }
+    if (!posOf(a)) { missing++; continue; }
+    if (!groups.has(a)) groups.set(a, []);
+    groups.get(a).push(l);
+  }
+  const pts = [];
+  for (const [a, g] of groups) {
+    const on = selected.has(g[0].street);
+    const color = !selected.size ? '#2563eb' : on ? '#167963' : '#9aa6b2';
+    const m = LF.circleMarker(posOf(a), {radius: g.length > 1 ? 11 : 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1}).addTo(pinLayer);
+    m.bindPopup(() => popup(g));
+    m.bindTooltip(g.length > 1 ? a + ' · ' + g.length + ' units' : a);
+    if (!selected.size || on) pts.push(posOf(a));
+  }
+  if (fitPending && pts.length && !waiting) { map.fitBounds(pts, {padding: [36, 36], maxZoom: 16}); fitPending = false; }
+  const parts = [groups.size + (groups.size === 1 ? ' location' : ' locations') + ' on the map'];
+  if (noAddr) parts.push(noAddr + ' without a posted address');
+  if (missing) parts.push(missing + " couldn't be located");
+  $('mapStatus').textContent = waiting ? 'Finding rental locations… ' + waiting + ' left' : parts.join(' · ') + '.';
+  if (location.hash === '#coords') $('mapStatus').textContent = JSON.stringify(GEO);
+  if (queue.size) pump();
+}
+function updatePins(list){ current = list; drawPins(); }
+
+async function drawStreets(){
+  if (!map) return;
+  streetLayer.clearLayers();
+  for (const s of selected) {
+    if (!streetGeo[s]) {
+      try {
+        const q = '[out:json][timeout:20];way["highway"]["name"="' + s.replace(/"/g, '') + '"](44.19,-76.65,44.30,-76.40);out geom;';
+        const r = await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'data=' + encodeURIComponent(q)});
+        const j = await r.json();
+        streetGeo[s] = j.elements.filter(e => e.geometry).map(e => e.geometry.map(g => [g.lat, g.lon]));
+      } catch { streetGeo[s] = []; }
+    }
+    if (selected.has(s)) for (const line of streetGeo[s]) LF.polyline(line, {color: '#167963', weight: 7, opacity: .45, interactive: false}).addTo(streetLayer);
+  }
+}
+
+const ids = ['schoolYear','budget','people','leaseStart','move','type','sort','unconfirmed'];
+function save(){ try { localStorage.setItem('powerhour-filters-v2', JSON.stringify(Object.fromEntries(ids.map(i => [i, $(i).type === 'checkbox' ? $(i).checked : $(i).value])))); } catch {} }
+function load(){ try { const s = JSON.parse(localStorage.getItem('powerhour-filters-v2') || 'null'); if (s) ids.forEach(i => { if (i in s) $(i).type === 'checkbox' ? $(i).checked = s[i] : $(i).value = s[i]; }); } catch {} }
+
+function render(){
+  const budget = $('budget').value === '' ? Infinity : Number($('budget').value);
+  const people = Number($('people').value) || 0;
+  const year = $('schoolYear').value, start = $('leaseStart').value, month = $('move').value;
+  $('customMonth').hidden = start !== 'custom';
+  $('schoolYear').disabled = start === 'now';
+  const base = L.filter(l =>
+    (budget === Infinity || (l.perPerson != null && l.perPerson <= budget)) &&
+    (!people || cap(l) >= people) &&
+    inView(l) &&
+    (view() === 'sublet' || !$('type').value || (l.type || 'whole') === $('type').value));
+  const timed = base.filter(l => timingOk(l, start === 'now' ? '' : year, start, month));
+  updatePins(timed);
+  const matches = timed.filter(l => !selected.size || selected.has(l.street)).sort(sorters[$('sort').value]);
+  const sub = view() === 'sublet';
+  $('typeBox').hidden = sub;
+  $('tabMain').setAttribute('aria-current', sub ? 'false' : 'page');
+  $('tabSub').setAttribute('aria-current', sub ? 'page' : 'false');
+  $('cntMain').textContent = L.filter(l => l.type !== 'sublet').length;
+  $('cntSub').textContent = L.filter(l => l.type === 'sublet').length;
+  $('viewHint').textContent = sub ? 'Short stays: winter-term, summer and other sublets, usually a single room in a shared place.' : 'Whole houses, apartments and rooms for a full lease. Looking for a few months? Check the Sublets tab.';
+  $('heading').textContent = matches.length + (sub ? (matches.length === 1 ? ' matching sublet' : ' matching sublets') : (matches.length === 1 ? ' matching listing' : ' matching listings'));
+  $('statCount').textContent = matches.length;
+  $('statCountLabel').textContent = year && start !== 'now' ? 'listings for ' + yearLabel(Number(year)) : 'matching listings';
+  const pps = matches.map(l => l.perPerson).filter(v => v != null);
+  $('statLow').textContent = pps.length ? money(Math.min(...pps)) : '–';
+  if (matches.length) { $('results').innerHTML = matches.map(card).join(''); }
+  else {
+    const other = base.filter(l => !selected.size || selected.has(l.street));
+    const timing = (year || start) && other.length;
+    $('results').innerHTML = `<div class="empty"><b>No listings match.</b> ${timing ? `${other.length} listing${other.length === 1 ? '' : 's'} match your other filters with a different move-in date.` : 'Try a higher budget, a smaller group or fewer streets.'}${timing ? '<div class="row"><button type="button" id="anyDate">Show all move-in dates</button></div>' : ''}</div>`;
+    const b = $('anyDate'); if (b) b.onclick = () => { $('schoolYear').value = ''; $('leaseStart').value = ''; $('move').value = ''; save(); render(); };
+  }
+  save();
+}
+
+ids.forEach(i => $(i).addEventListener('input', render));
+$('reset').onclick = () => { ids.forEach(i => $(i).type === 'checkbox' ? $(i).checked = false : $(i).value = ''); $('sort').value = 'pp'; selected.clear(); selectionChanged(); };
+prepare(); load(); drawChips(); render();
+async function refresh(){
+  try {
+    const r = await fetch('listings.json', {cache: 'no-store'});
+    if (!r.ok) return;
+    const rows = await r.json();
+    if (!Array.isArray(rows) || !rows.length) return;
+    L = rows.filter(l => l && l.title && l.street && /^https:\/\//.test(l.url || ''));
+    prepare(); drawChips(); render();
+  } catch {}
+}
+refresh(); setInterval(refresh, 10 * 60 * 1000);
+window.addEventListener('hashchange', () => { fitPending = true; render(); });
+}
+</script>
+</body></html>
